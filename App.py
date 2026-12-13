@@ -98,3 +98,4 @@ with onglet2:
                 )
             except Exception as e:
                 st.error(f"Erreur : {type(e).__name__} : {e}")
+                
