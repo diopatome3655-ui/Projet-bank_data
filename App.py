@@ -240,21 +240,73 @@ else:
     st.error("Impossible de retrouver les colonnes du modèle (scaler entraîné sur un tableau NumPy).")
     st.stop()
 
-cat_cols = [c for c in feature_cols if c in encoders]
-num_cols = [c for c in feature_cols if c not in encoders]
+# ---------------------------------------------------------------------------
+# Encodage : s'adapte automatiquement au format de encoders.joblib
+#   - dictionnaire {colonne: LabelEncoder}
+#   - un seul OrdinalEncoder entraîné sur toutes les colonnes catégorielles
+#   - une liste d'encodeurs (dans l'ordre des colonnes de uniques)
+# ---------------------------------------------------------------------------
+def _cles_uniques():
+    if isinstance(uniques, dict):
+        return list(uniques.keys())
+    if hasattr(uniques, "index"):          # Series pandas
+        return list(uniques.index)
+    return []
+
+
+if isinstance(encoders, dict):
+    MODE = "dict"
+    ENC = {c: encoders[c] for c in feature_cols if c in encoders}
+    cat_cols = list(ENC)
+elif hasattr(encoders, "categories_"):    # OrdinalEncoder / OneHotEncoder unique
+    MODE = "global"
+    if hasattr(encoders, "feature_names_in_"):
+        cat_cols = [c for c in encoders.feature_names_in_]
+    else:
+        cat_cols = [c for c in _cles_uniques() if c in feature_cols]
+    ENC = {c: list(cats) for c, cats in zip(cat_cols, encoders.categories_)}
+elif isinstance(encoders, (list, tuple)):
+    MODE = "dict"
+    cles = [c for c in _cles_uniques() if c in feature_cols]
+    if len(cles) != len(encoders):
+        cles = [c for c in feature_cols if c != "age"][:len(encoders)]
+    ENC = dict(zip(cles, encoders))
+    cat_cols = list(ENC)
+else:
+    st.error(f"Format de encoders.joblib non reconnu : {type(encoders).__name__}. "
+             "Envoie ce message à ton formateur.")
+    st.stop()
+
+num_cols = [c for c in feature_cols if c not in cat_cols]
 
 
 def choix_possibles(col):
-    if hasattr(encoders[col], "classes_"):
-        return [str(v) for v in encoders[col].classes_]
-    return [str(v) for v in uniques[col]]
+    if MODE == "global":
+        return [str(v) for v in ENC[col]]
+    enc = ENC[col]
+    if hasattr(enc, "classes_"):
+        return [str(v) for v in enc.classes_]
+    if isinstance(uniques, dict) and col in uniques:
+        return [str(v) for v in uniques[col]]
+    return []
 
 
 def preparer(x_new):
     """Encode + normalise un DataFrame brut, comme à l'entraînement."""
     x_new = x_new[feature_cols].copy()
-    for col in cat_cols:
-        x_new[col] = encoders[col].transform(x_new[col].astype(str))
+    if MODE == "global":
+        bloc = x_new[cat_cols].astype(str)
+        # remettre les types d'origine (ex. nombres) si l'encodeur les attend
+        for col in cat_cols:
+            if len(ENC[col]) and not isinstance(ENC[col][0], str):
+                try:
+                    bloc[col] = pd.to_numeric(bloc[col])
+                except ValueError:
+                    pass
+        x_new[cat_cols] = encoders.transform(bloc)
+    else:
+        for col in cat_cols:
+            x_new[col] = ENC[col].transform(x_new[col].astype(str))
     return pd.DataFrame(scaler.transform(x_new), columns=feature_cols)
 
 
