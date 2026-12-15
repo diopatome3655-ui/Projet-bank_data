@@ -61,17 +61,31 @@ NUM_COLS = [c for c in FEATURE_COLS if c not in uniques]
 #   alphabétique et leur attribue 0, 1, 2... On reproduit exactement cela.
 # ------------------------------------------------------------------
 def construire_mappings():
-    mappings = {}
+    mappings, sources = {}, {}
     for col in CAT_COLS:
-        if isinstance(encoders, dict) and col in encoders:
-            classes = [str(c) for c in encoders[col].classes_]
+        valeurs_uniques = sorted({str(v).strip() for v in uniques[col]})
+        enc = encoders.get(col) if isinstance(encoders, dict) else None
+        classes_enc = [str(c).strip() for c in getattr(enc, "classes_", [])]
+        # On n'utilise l'encodeur sauvegardé que s'il connaît bien toutes les
+        # valeurs de la colonne (sinon il a été ajusté sur une autre colonne).
+        if classes_enc and set(valeurs_uniques) <= set(classes_enc):
+            classes, sources[col] = classes_enc, "encodeur sauvegardé"
         else:
-            classes = sorted(str(v) for v in uniques[col])
+            classes, sources[col] = valeurs_uniques, "reconstruit depuis uniques (ordre alphabétique)"
         mappings[col] = {val: i for i, val in enumerate(classes)}
-    return mappings
+    return mappings, sources
 
 
-MAPPINGS = construire_mappings()
+MAPPINGS, SOURCES = construire_mappings()
+
+with st.sidebar.expander("🔧 Diagnostic"):
+    st.write("Type de encoders.joblib :", type(encoders).__name__)
+    if isinstance(encoders, dict):
+        st.write("Clés :", list(encoders.keys()))
+    st.write("Colonnes attendues par le modèle :", FEATURE_COLS)
+    for col in CAT_COLS:
+        st.write(f"**{col}** — {SOURCES[col]}")
+        st.caption(str(MAPPINGS[col]))
 
 
 # ------------------------------------------------------------------
