@@ -54,6 +54,27 @@ NUM_COLS = [c for c in FEATURE_COLS if c not in uniques]
 
 
 # ------------------------------------------------------------------
+# Tables d'encodage par colonne
+# - si encoders.joblib est un dict {colonne: LabelEncoder} -> on l'utilise
+# - sinon (un seul LabelEncoder sauvegardé) -> on reconstruit l'encodage
+#   à partir des valeurs uniques : LabelEncoder trie les classes par ordre
+#   alphabétique et leur attribue 0, 1, 2... On reproduit exactement cela.
+# ------------------------------------------------------------------
+def construire_mappings():
+    mappings = {}
+    for col in CAT_COLS:
+        if isinstance(encoders, dict) and col in encoders:
+            classes = [str(c) for c in encoders[col].classes_]
+        else:
+            classes = sorted(str(v) for v in uniques[col])
+        mappings[col] = {val: i for i, val in enumerate(classes)}
+    return mappings
+
+
+MAPPINGS = construire_mappings()
+
+
+# ------------------------------------------------------------------
 # Fonctions de préparation et de prédiction
 # ------------------------------------------------------------------
 def preparer(x_new: pd.DataFrame) -> pd.DataFrame:
@@ -63,11 +84,11 @@ def preparer(x_new: pd.DataFrame) -> pd.DataFrame:
         raise ValueError(f"Colonnes manquantes : {', '.join(manquantes)}")
     x_new = x_new[FEATURE_COLS].copy()
     for col in CAT_COLS:
-        valeurs = x_new[col].astype(str)
-        inconnues = set(valeurs) - set(map(str, encoders[col].classes_))
+        valeurs = x_new[col].astype(str).str.strip()
+        inconnues = set(valeurs) - set(MAPPINGS[col])
         if inconnues:
             raise ValueError(f"Valeur(s) inconnue(s) dans « {col} » : {', '.join(sorted(inconnues))}")
-        x_new[col] = encoders[col].transform(valeurs)
+        x_new[col] = valeurs.map(MAPPINGS[col])
     return pd.DataFrame(scaler.transform(x_new), columns=FEATURE_COLS)
 
 
